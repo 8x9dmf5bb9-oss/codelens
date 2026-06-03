@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeLens — AI Code Study Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Syne:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0e0e11;
+      --surface:  #16161a;
+      --surface2: #1c1c22;
+      --surface3: #232329;
+      --border:   rgba(255,255,255,0.07);
+      --border2:  rgba(255,255,255,0.12);
+      --text1:    #f0eff5;
+      --text2:    #a09eb8;
+      --text3:    #5c5a72;
+      --accent:   #7c6ef7;
+      --accent2:  #9d8ff9;
+      --accent-bg:#1e1b3a;
+      --green:    #4ade80;
+      --amber:    #fbbf24;
+      --red:      #f87171;
+      --mono:     'JetBrains Mono', monospace;
+      --sans:     'Syne', system-ui, sans-serif;
+      --radius:   10px;
+      --radius-lg:14px;
+    }
+
+    html, body { height: 100%; background: var(--bg); color: var(--text1); font-family: var(--sans); }
+
+    /* ── Layout ── */
+    .app { display: flex; flex-direction: column; height: 100vh; }
+
+    header {
+      display: flex; align-items: center; gap: 16px;
+      padding: 0 24px; height: 56px;
+      border-bottom: 0.5px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .logo { font-size: 16px; font-weight: 600; letter-spacing: -0.4px; }
+    .logo em { color: var(--accent); font-style: normal; }
+    .logo-badge {
+      font-size: 11px; padding: 2px 9px; border-radius: 20px;
+      background: var(--accent-bg); color: var(--accent2); font-weight: 500;
+    }
+    .header-nav { margin-left: auto; display: flex; gap: 8px; }
+    .header-link {
+      font-size: 13px; color: var(--text2); text-decoration: none;
+      padding: 4px 10px; border-radius: 6px; transition: color 0.15s;
+    }
+    .header-link:hover { color: var(--text1); background: var(--surface3); }
+
+    .workspace {
+      flex: 1; display: grid;
+      grid-template-columns: 1fr 0.5px 1fr;
+      overflow: hidden;
+    }
+    .vline { background: var(--border); }
+
+    .pane { display: flex; flex-direction: column; overflow: hidden; }
+
+    .pane-top {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 16px;
+      border-bottom: 0.5px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .pane-label { font-size: 11px; font-weight: 500; color: var(--text3); text-transform: uppercase; letter-spacing: 0.5px; }
+
+    /* ── Mode tabs ── */
+    .modes { display: flex; gap: 3px; margin-left: auto; }
+    .mode-btn {
+      font-family: var(--sans); font-size: 12px; font-weight: 500;
+      padding: 4px 11px; border-radius: 7px;
+      border: 0.5px solid transparent; cursor: pointer;
+      color: var(--text2); background: transparent;
+      transition: all 0.12s;
+    }
+    .mode-btn:hover { background: var(--surface3); color: var(--text1); }
+    .mode-btn.active { background: var(--accent); color: #fff; }
+
+    /* ── Code editor ── */
+    .editor-wrap { flex: 1; position: relative; overflow: hidden; }
+    textarea {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%;
+      padding: 16px 20px;
+      font-family: var(--mono); font-size: 13px; line-height: 1.65;
+      background: var(--bg); color: var(--text1);
+      border: none; outline: none; resize: none;
+      tab-size: 2; caret-color: var(--accent);
+    }
+    textarea::placeholder { color: var(--text3); }
+    textarea:focus { background: #0b0b0f; }
+
+    /* ── Bottom bar ── */
+    .pane-bottom {
+      padding: 8px 16px; border-top: 0.5px solid var(--border);
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface); flex-shrink: 0;
+    }
+    select {
+      font-family: var(--sans); font-size: 12px;
+      padding: 5px 10px; border-radius: 7px;
+      border: 0.5px solid var(--border2);
+      background: var(--surface3); color: var(--text1);
+      cursor: pointer; outline: none;
+    }
+    .samples { display: flex; gap: 4px; }
+    .sample {
+      font-family: var(--sans); font-size: 11px;
+      padding: 4px 9px; border-radius: 6px;
+      border: 0.5px solid var(--border); cursor: pointer;
+      background: transparent; color: var(--text2);
+      transition: all 0.12s;
+    }
+    .sample:hover { background: var(--surface3); color: var(--text1); border-color: var(--border2); }
+
+    .run-btn {
+      margin-left: auto; font-family: var(--sans); font-size: 13px; font-weight: 500;
+      padding: 7px 18px; border-radius: 8px; border: none;
+      background: var(--accent); color: #fff; cursor: pointer;
+      display: flex; align-items: center; gap: 6px;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    .run-btn:hover { opacity: 0.88; }
+    .run-btn:active { transform: scale(0.97); }
+    .run-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .run-btn svg { width: 14px; height: 14px; }
+
+    /* ── Output pane ── */
+    .output {
+      flex: 1; overflow-y: auto; padding: 20px;
+      background: var(--bg); font-size: 13.5px; line-height: 1.75;
+      scroll-behavior: smooth;
+    }
+
+    .empty-state {
+      height: 100%; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 10px; color: var(--text3); text-align: center; padding: 32px;
+    }
+    .empty-state svg { opacity: 0.3; }
+    .empty-state p { font-size: 13px; max-width: 220px; }
+
+    /* ── Spinner ── */
+    .thinking { display: flex; align-items: center; gap: 10px; color: var(--text2); }
+    .dots { display: flex; gap: 4px; }
+    .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--accent);
+      animation: pop 1.2s ease-in-out infinite;
+    }
+    .dot:nth-child(2) { animation-delay: 0.15s; }
+    .dot:nth-child(3) { animation-delay: 0.30s; }
+    @keyframes pop { 0%,80%,100%{transform:scale(0.5);opacity:0.3} 40%{transform:scale(1);opacity:1} }
+
+    /* ── Result sections ── */
+    .result { font-family: var(--sans); }
+    .result h2 { /* bold headings from markdown */
+      font-size: 13px; font-weight: 500; color: var(--text1);
+      margin: 18px 0 6px; padding-left: 10px;
+      border-left: 2px solid var(--accent);
+    }
+    .result h2:first-child { margin-top: 0; }
+    .result p { color: var(--text2); margin-bottom: 10px; }
+    .result ul, .result ol { padding-left: 20px; color: var(--text2); margin-bottom: 10px; }
+    .result li { margin-bottom: 4px; }
+    .result code {
+      font-family: var(--mono); font-size: 12px;
+      background: var(--surface3); padding: 1px 5px; border-radius: 4px;
+      color: var(--accent2);
+    }
+    .result pre {
+      background: var(--surface2); border-radius: var(--radius);
+      border: 0.5px solid var(--border2);
+      padding: 14px 16px; margin: 10px 0;
+      overflow-x: auto;
+    }
+    .result pre code {
+      background: transparent; padding: 0;
+      font-size: 12.5px; color: var(--text1);
+    }
+    .result strong { color: var(--text1); font-weight: 500; }
+
+    .cursor {
+      display: inline-block; width: 2px; height: 14px;
+      background: var(--accent);
+      animation: blink 0.7s infinite; vertical-align: text-bottom;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+    .err { color: var(--red); background: rgba(248,113,113,0.08);
+      border: 0.5px solid rgba(248,113,113,0.2);
+      border-radius: var(--radius); padding: 12px 16px; font-size: 13px; }
+
+    /* ── Copy btn ── */
+    .copy-btn {
+      font-family: var(--sans); font-size: 11px; color: var(--text3);
+      background: transparent; border: 0.5px solid var(--border);
+      padding: 3px 9px; border-radius: 6px; cursor: pointer; margin-left: auto;
+      transition: all 0.12s;
+    }
+    .copy-btn:hover { color: var(--text1); border-color: var(--border2); }
+
+    @media (max-width: 700px) {
+      .workspace { grid-template-columns: 1fr; grid-template-rows: 1fr 0.5px 1fr; }
+      .vline { background: var(--border); height: 0.5px; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <span class="logo"><em>code</em>lens</span>
+    <span class="logo-badge">AI study tool</span>
+    <nav class="header-nav">
+      <a class="header-link" href="https://github.com/your-username/codelens" target="_blank">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="workspace">
+
+    <!-- LEFT: editor -->
+    <div class="pane">
+      <div class="pane-top">
+        <span class="pane-label">Code input</span>
+        <div class="modes" id="modes">
+          <button class="mode-btn active" data-mode="explain">Explain</button>
+          <button class="mode-btn" data-mode="complexity">Complexity</button>
+          <button class="mode-btn" data-mode="bugs">Debug</button>
+          <button class="mode-btn" data-mode="quiz">Quiz me</button>
+        </div>
+      </div>
+
+      <div class="editor-wrap">
+        <textarea id="codeInput" spellcheck="false"
+          placeholder="Paste any code here…
+
+Try the sample buttons below, or paste your own:
+• an algorithm you're studying
+• code from a lecture you don't understand
+• anything you want explained step-by-step"></textarea>
+      </div>
+
+      <div class="pane-bottom">
+        <select id="langSelect">
+          <option>Python</option><option>JavaScript</option><option>TypeScript</option>
+          <option>Go</option><option>Rust</option><option>Java</option>
+          <option>C++</option><option>C#</option><option>Ruby</option>
+        </select>
+        <div class="samples">
+          <button class="sample" data-s="binary">binary search</button>
+          <button class="sample" data-s="merge">merge sort</button>
+          <button class="sample" data-s="dp">DP knapsack</button>
+          <button class="sample" data-s="yc">Y combinator</button>
+        </div>
+        <button class="run-btn" id="runBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/><path d="M22 2 12 12"/></svg>
+          Analyse
+        </button>
+      </div>
+    </div>
+
+    <div class="vline"></div>
+
+    <!-- RIGHT: output -->
+    <div class="pane">
+      <div class="pane-top">
+        <span class="pane-label" id="outputLabel">Result</span>
+        <button class="copy-btn" id="copyBtn" style="display:none">Copy</button>
+      </div>
+      <div class="output" id="output">
+        <div class="empty-state">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          <p>Paste code, choose a mode, hit Analyse</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const SAMPLES = {
+  binary: `def binary_search(arr, target):
+    left, right = 0, len(arr) - 1
+    while left <= right:
+        mid = (left + right) // 2
+        if arr[mid] == target:
+            return mid
+        elif arr[mid] < target:
+            left = mid + 1
+        else:
+            right = mid - 1
+    return -1`,
+  merge: `def merge_sort(arr):
+    if len(arr) <= 1:
+        return arr
+    mid = len(arr) // 2
+    left = merge_sort(arr[:mid])
+    right = merge_sort(arr[mid:])
+    return merge(left, right)
+
+def merge(left, right):
+    result = []
+    i = j = 0
+    while i < len(left) and j < len(right):
+        if left[i] <= right[j]:
+            result.append(left[i]); i += 1
+        else:
+            result.append(right[j]); j += 1
+    result.extend(left[i:])
+    result.extend(right[j:])
+    return result`,
+  dp: `def knapsack(weights, values, capacity):
+    n = len(weights)
+    dp = [[0] * (capacity + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        for w in range(capacity + 1):
+            dp[i][w] = dp[i-1][w]
+            if weights[i-1] <= w:
+                dp[i][w] = max(dp[i][w],
+                    dp[i-1][w - weights[i-1]] + values[i-1])
+    return dp[n][capacity]`,
+  yc: `const Y = f => (x => f(v => x(x)(v)))(x => f(v => x(x)(v)))\n\nconst factorial = Y(self => n => n <= 1 ? 1 : n * self(n - 1))\nconsole.log(factorial(5)) // 120`
+};
+
+const USER_PROMPTS = {
+  explain: (code, lang) => `You are a patient programming tutor. Explain this ${lang} code step by step.
+
+\`\`\`${lang.toLowerCase()}
+${code}
+\`\`\`
+
+Structure your response with **bold headers** for:
+**What it does** — 1-2 sentences
+**Step-by-step** — numbered breakdown in plain English
+**Key concept** — the most important idea to take away`,
+
+  complexity: (code, lang) => `Analyse the time and space complexity of this ${lang} code.
+
+\`\`\`${lang.toLowerCase()}
+${code}
+\`\`\`
+
+Use **bold headers**:
+**Time complexity** — O(?) and why
+**Space complexity** — O(?) and why
+**Bottleneck** — the most expensive part
+**Could it be faster?** — yes/no + one concrete suggestion`,
+
+  bugs: (code, lang) => `Review this ${lang} code for bugs, edge cases, and issues.
+
+\`\`\`${lang.toLowerCase()}
+${code}
+\`\`\`
+
+Use **bold headers**:
+**Issues found** — bullet list, specific line references
+**Fixed code** — corrected version in a code block
+**What changed** — brief explanation per fix`,
+
+  quiz: (code, lang) => `Create a 3-question quiz to test understanding of this ${lang} code.
+
+\`\`\`${lang.toLowerCase()}
+${code}
+\`\`\`
+
+Format exactly (bold the Q labels):
+**Q1.** question
+▶ Answer: answer
+
+**Q2.** ...
+▶ Answer: ...
+
+**Q3.** ...
+▶ Answer: ...`
+};
+
+// ── state ──
+let currentMode = 'explain';
+let rawText = '';
+
+// ── mode buttons ──
+document.getElementById('modes').addEventListener('click', e => {
+  const btn = e.target.closest('.mode-btn');
+  if (!btn) return;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentMode = btn.dataset.mode;
+});
+
+// ── sample buttons ──
+document.querySelectorAll('.sample').forEach(b => {
+  b.addEventListener('click', () => {
+    const s = b.dataset.s;
+    document.getElementById('codeInput').value = SAMPLES[s];
+    if (s === 'yc') document.getElementById('langSelect').value = 'JavaScript';
+    else document.getElementById('langSelect').value = 'Python';
+  });
+});
+
+// ── copy ──
+document.getElementById('copyBtn').addEventListener('click', () => {
+  navigator.clipboard.writeText(rawText).then(() => {
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1500);
+  });
+});
+
+// ── analyse ──
+document.getElementById('runBtn').addEventListener('click', async () => {
+  const code = document.getElementById('codeInput').value.trim();
+  if (!code) return;
+
+  const lang = document.getElementById('langSelect').value;
+  const output = document.getElementById('output');
+  const btn = document.getElementById('runBtn');
+  const lbl = document.getElementById('outputLabel');
+  const copyBtn = document.getElementById('copyBtn');
+
+  const modeNames = {explain:'Explanation', complexity:'Complexity analysis', bugs:'Debug report', quiz:'Quiz'};
+  lbl.textContent = modeNames[currentMode];
+  copyBtn.style.display = 'none';
+  rawText = '';
+
+  btn.disabled = true;
+  btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation:spin 1s linear infinite"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"/></svg> Analysing…`;
+
+  output.innerHTML = `<div class="thinking"><div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div><span>Thinking…</span></div>`;
+
+  const BACKEND = window.CODELENS_API || '';
+
+  // Get API key — from backend mode we don't need one on the client
+  const apiKey = !BACKEND ? (localStorage.getItem('cl_key') || '') : '';
+  if (!BACKEND && !apiKey) {
+    btn.disabled = false;
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/><path d="M22 2 12 12"/></svg> Analyse`;
+    showKeyPrompt();
+    return;
+  }
+
+  try {
+    let res;
+    if (BACKEND) {
+      res = await fetch(`${BACKEND}/api/analyse`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({code, language: lang, mode: currentMode})
+      });
+    } else {
+      res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-6',
+          max_tokens: 1024,
+          stream: true,
+          messages: [{role: 'user', content: USER_PROMPTS[currentMode](code, lang)}]
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error?.message || `HTTP ${res.status}`);
+      }
+    }
+
+    output.innerHTML = '';
+    const resultDiv = document.createElement('div');
+    resultDiv.className = 'result';
+    output.appendChild(resultDiv);
+
+    const cursor = document.createElement('span');
+    cursor.className = 'cursor';
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let collected = '';
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try {
+          const j = JSON.parse(data);
+          const chunk = j.delta?.text || j;   // FastAPI sends raw text, Anthropic sends delta
+          if (typeof chunk === 'string' && chunk) {
+            collected += chunk;
+            resultDiv.innerHTML = markdownToHtml(collected);
+            resultDiv.appendChild(cursor);
+            output.scrollTop = output.scrollHeight;
+          }
+        } catch {}
+      }
+    }
+
+    cursor.remove();
+    rawText = collected;
+    copyBtn.style.display = '';
+
+  } catch (e) {
+    output.innerHTML = `<div class="err">Error: ${e.message}</div>`;
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/><path d="M22 2 12 12"/></svg> Analyse`;
+});
+
+// ── API key prompt ──
+function showKeyPrompt() {
+  const output = document.getElementById('output');
+  const existing = localStorage.getItem('cl_key') || '';
+  output.innerHTML = `
+    <div style="max-width:380px;margin:40px auto;padding:24px;background:var(--surface2);border-radius:14px;border:0.5px solid var(--border2)">
+      <div style="font-size:15px;font-weight:500;margin-bottom:6px;color:var(--text1)">API key required</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:16px;line-height:1.6">
+        Your key is stored only in <code style="font-size:11px;background:var(--surface3);padding:1px 5px;border-radius:4px">localStorage</code> on this device — never sent anywhere except directly to Anthropic.
+        <br><br>Get one at <a href="https://console.anthropic.com" target="_blank" style="color:var(--accent2)">console.anthropic.com</a>
+      </div>
+      <input id="keyInput" type="password" placeholder="sk-ant-..." value="${existing}"
+        style="width:100%;padding:9px 12px;border-radius:8px;border:0.5px solid var(--border2);background:var(--bg);color:var(--text1);font-family:var(--mono);font-size:13px;outline:none;margin-bottom:10px"/>
+      <div style="display:flex;gap:8px">
+        <button onclick="saveKey()" style="flex:1;padding:8px;border-radius:8px;border:none;background:var(--accent);color:#fff;font-family:var(--sans);font-size:13px;font-weight:500;cursor:pointer">Save &amp; continue</button>
+        ${existing ? `<button onclick="clearKey()" style="padding:8px 14px;border-radius:8px;border:0.5px solid var(--border2);background:transparent;color:var(--text2);font-family:var(--sans);font-size:13px;cursor:pointer">Clear</button>` : ''}
+      </div>
+    </div>`;
+  setTimeout(() => { const i = document.getElementById('keyInput'); if(i) i.focus(); }, 50);
+}
+function saveKey() {
+  const v = document.getElementById('keyInput').value.trim();
+  if (!v.startsWith('sk-')) { document.getElementById('keyInput').style.borderColor='var(--red)'; return; }
+  localStorage.setItem('cl_key', v);
+  document.getElementById('output').innerHTML = '<div class="empty-state"><p>Key saved — hit Analyse</p></div>';
+}
+function clearKey() { localStorage.removeItem('cl_key'); showKeyPrompt(); }
+
+// ── minimal markdown → HTML ──
+function markdownToHtml(md) {
+  return md
+    .replace(/```[\w]*\n?([\s\S]*?)```/g, (_,c) => `<pre><code>${esc(c.trim())}</code></pre>`)
+    .replace(/`([^`]+)`/g, (_,c) => `<code>${esc(c)}</code>`)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/^#{1,3} (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^\*\*(.+)\*\*$/gm, '<h2>$1</h2>')
+    .replace(/^- (.+)$/gm, '<li>$1</li>')
+    .replace(/(<li>.*<\/li>\n?)+/g, s => `<ul>${s}</ul>`)
+    .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+    .replace(/\n{2,}/g, '</p><p>')
+    .replace(/^(?!<[huplb]|▶)(.+)$/gm, '$1')
+    .replace(/^▶ Answer:/gm, '<strong>▶ Answer:</strong>');
+}
+function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+</script>
+<style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+</body>
+</html>
